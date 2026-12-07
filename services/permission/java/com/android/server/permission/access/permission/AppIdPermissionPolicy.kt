@@ -52,6 +52,7 @@ import com.android.server.pm.parsing.PackageInfoUtils
 import com.android.server.pm.pkg.AndroidPackage
 import com.android.server.pm.pkg.PackageState
 import libcore.util.EmptyArray
+import libcore.util.HexEncoding
 
 class AppIdPermissionPolicy : SchemePolicy() {
     private val persistence = AppIdPermissionPersistence()
@@ -1437,10 +1438,27 @@ class AppIdPermissionPolicy : SchemePolicy() {
         }
     }
 
+    // Quick Share Extension has to keep Google's signature and source stamp, or GMS
+    // refuses it, so it can't get NETWORK_FACTORY from the ROM platform key.
+    private fun isPixelSignedMoseyNetworkFactory(
+        packageState: PackageState,
+        permission: Permission,
+    ): Boolean =
+        permission.name == Manifest.permission.NETWORK_FACTORY &&
+            packageState.packageName == MOSEY_PACKAGE_NAME &&
+            packageState.isSystem &&
+            packageState.isPrivileged &&
+            packageState.androidPackage?.signingDetails?.hasSha256Certificate(
+                MOSEY_PIXEL_CERT_SHA256
+            ) == true
+
     private fun MutateStateScope.shouldGrantPermissionBySignature(
         packageState: PackageState,
         permission: Permission,
     ): Boolean {
+        if (isPixelSignedMoseyNetworkFactory(packageState, permission)) {
+            return true
+        }
         // Check if the package is allowed to use this signature permission.  A package is allowed
         // to use a signature permission if:
         // - it has the same set of signing certificates as the source package
@@ -2083,6 +2101,12 @@ class AppIdPermissionPolicy : SchemePolicy() {
         private val LOG_TAG = AppIdPermissionPolicy::class.java.simpleName
 
         private const val PLATFORM_PACKAGE_NAME = "android"
+
+        private const val MOSEY_PACKAGE_NAME = "com.google.android.mosey"
+
+        // Pixel 2025 platform cert that Quick Share Extension ships signed with
+        private val MOSEY_PIXEL_CERT_SHA256 =
+            HexEncoding.decode("82f90326951d14e08010b2a26cce329be2b09e74752158b7640e04a544676878")
 
         // A set of permissions that we don't want to revoke when they are no longer implicit.
         private val NO_IMPLICIT_FLAG_PERMISSIONS =
