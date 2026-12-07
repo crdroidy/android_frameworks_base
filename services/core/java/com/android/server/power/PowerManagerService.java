@@ -385,6 +385,10 @@ public final class PowerManagerService extends SystemService
     private LogicalLight mKeyboardLight;
 
     private int mButtonTimeout;
+
+    // Screen off timeout for monitor groups (desktop mode); 0 follows the phone's.
+    private static final String DESKTOP_SCREEN_OFF_TIMEOUT = "desktop_screen_off_timeout";
+    private long mDesktopScreenOffTimeoutSetting;
     private float mButtonBrightness;
     private boolean mKeyboardVisible;
     private float mKeyboardBrightness;
@@ -1637,6 +1641,9 @@ public final class PowerManagerService extends SystemService
                 Settings.Secure.SLEEP_TIMEOUT),
                 false, mSettingsObserver, UserHandle.USER_ALL);
         resolver.registerContentObserver(Settings.Secure.getUriFor(
+                DESKTOP_SCREEN_OFF_TIMEOUT),
+                false, mSettingsObserver, UserHandle.USER_ALL);
+        resolver.registerContentObserver(Settings.Secure.getUriFor(
                 Settings.Secure.ATTENTIVE_TIMEOUT),
                 false, mSettingsObserver, UserHandle.USER_ALL);
         resolver.registerContentObserver(Settings.Global.getUriFor(
@@ -1802,6 +1809,8 @@ public final class PowerManagerService extends SystemService
                 mDreamsActivatedOnlyWhileWirelessChargingConfig ? 1 : 0,
                 UserHandle.USER_CURRENT) != 0);
         mScreenTimeoutConstants.updateSettingsLocked(mContext);
+        mDesktopScreenOffTimeoutSetting = Settings.Secure.getLongForUser(resolver,
+                DESKTOP_SCREEN_OFF_TIMEOUT, 0, UserHandle.USER_CURRENT);
         mStayOnWhilePluggedInSetting = Settings.Global.getInt(resolver,
                 Settings.Global.STAY_ON_WHILE_PLUGGED_IN, BatteryManager.BATTERY_PLUGGED_AC);
         mTheaterModeEnabled = Settings.Global.getInt(mContext.getContentResolver(),
@@ -3425,6 +3434,12 @@ public final class PowerManagerService extends SystemService
                         getDefaultGroupScreenOffTimeoutOverrideLocked(screenOffTimeout,
                                 screenDimDuration);
                 screenDimDuration = getScreenDimDurationLocked(screenOffTimeout);
+            } else if (powerGroup.isDefaultGroupAdjacent() && mDesktopScreenOffTimeoutSetting > 0) {
+                screenOffTimeout = getDesktopScreenOffTimeoutLocked(attentiveTimeout);
+                screenDimDuration = getScreenDimDurationLocked(screenOffTimeout);
+                if (sleepTimeout > 0) {
+                    sleepTimeout = Math.max(sleepTimeout, screenOffTimeout);
+                }
             } else {
                 screenOffTimeout = powerGroup.getScreenOffTimeoutOverrideLocked(screenOffTimeout);
                 screenDimDuration =
@@ -3749,6 +3764,19 @@ public final class PowerManagerService extends SystemService
         }
         if (sleepTimeout >= 0) {
             timeout = Math.min(timeout, sleepTimeout);
+        }
+        if (attentiveTimeout >= 0) {
+            timeout = Math.min(timeout, attentiveTimeout);
+        }
+        return Math.max(timeout, mScreenTimeoutConstants.getMinimumScreenOffTimeoutConfigLocked());
+    }
+
+    @GuardedBy("mLock")
+    private long getDesktopScreenOffTimeoutLocked(long attentiveTimeout) {
+        long timeout = mDesktopScreenOffTimeoutSetting;
+        if (mScreenTimeoutConstants.isMaximumScreenOffTimeoutFromDeviceAdminEnforcedLocked()) {
+            timeout = Math.min(timeout,
+                    mScreenTimeoutConstants.getMaximumScreenOffTimeoutFromDeviceAdminLocked());
         }
         if (attentiveTimeout >= 0) {
             timeout = Math.min(timeout, attentiveTimeout);
